@@ -1,15 +1,51 @@
 import { useEffect, useState } from 'react'
-import Scene from './Scene.jsx'
+import Lenis from 'lenis'
+import 'lenis/dist/lenis.css'
+import Scene, { STATS } from './Scene.jsx'
 
 const REPO = 'https://github.com/YASH-YADAV-dynamo/falsify'
-const CLONE = `git clone ${REPO}`
-const IDS = ['top', 'test', 'predict', 'start']
+// The same four commands work in bash, zsh and PowerShell.
+const INSTALL = [`git clone ${REPO}`, 'cd falsify', 'cargo install --path crates/cli', 'falsify']
+
+// One step per camera view in Scene.jsx, in the same order.
+const STEPS = [
+  {
+    id: 'backtest',
+    tag: 'Backtest',
+    title: <>{STATS.backtest} on paper.</>,
+    text: 'Every trade pays fees and slippage, and every setting you try is counted against you. A lucky one cannot hide.',
+  },
+  {
+    id: 'sealed',
+    tag: 'Holdout',
+    title: <>The newest 20% stays sealed.</>,
+    text: 'While you tune, falsify keeps the most recent data locked away. You get to open it once.',
+  },
+  {
+    id: 'holdout',
+    tag: 'Final exam',
+    title: <>Opened once: <span className="neg">{STATS.holdout}</span>.</>,
+    text: 'The idea that looked great fails on data it never saw. Better to find out here than with your money.',
+  },
+  {
+    id: 'forecast',
+    tag: 'Forecasts',
+    title: <>Mark price and gas, with honest error bars.</>,
+    text: 'p50, p90 and p99 bands, each checked against "nothing changes" on past data. If a model does not beat that, falsify says so.',
+  },
+]
+const IDS = ['top', ...STEPS.map((s) => s.id), 'about', 'setup']
 
 function useReveal() {
   useEffect(() => {
     const io = new IntersectionObserver(
-      (es) => es.forEach((e) => e.target.classList.toggle('in', e.isIntersecting)),
-      { threshold: 0.3 },
+      (es) =>
+        es.forEach((e) => {
+          if (!e.isIntersecting) return
+          e.target.classList.add('in')
+          io.unobserve(e.target)
+        }),
+      { threshold: 0.35 },
     )
     document.querySelectorAll('section').forEach((s) => io.observe(s))
     return () => io.disconnect()
@@ -21,8 +57,7 @@ function useActive() {
   useEffect(() => {
     const on = () => {
       const mid = window.scrollY + window.innerHeight / 2
-      const i = IDS.reduce((n, id, k) => (document.getElementById(id).offsetTop <= mid ? k : n), 0)
-      setActive(i)
+      setActive(IDS.reduce((n, id, k) => ((document.getElementById(id)?.offsetTop ?? Infinity) <= mid ? k : n), 0))
     }
     on()
     window.addEventListener('scroll', on, { passive: true })
@@ -31,31 +66,54 @@ function useActive() {
   return active
 }
 
-function Term({ children }) {
-  return (
-    <div className="term">
-      <div className="bar"><b /><b /><b /></div>
-      <pre>{children}</pre>
-    </div>
-  )
+/** The hero's bottom strip is pinned to the screen and fades out over the first quarter screen of scroll. */
+function useHeroFade() {
+  useEffect(() => {
+    const root = document.documentElement.style
+    const on = () => {
+      const v = Math.max(0, 1 - window.scrollY / (window.innerHeight * 0.25))
+      root.setProperty('--hero', v.toFixed(3))
+      root.setProperty('--hero-pe', v > 0.1 ? 'auto' : 'none')
+    }
+    on()
+    window.addEventListener('scroll', on, { passive: true })
+    window.addEventListener('resize', on)
+    return () => {
+      window.removeEventListener('scroll', on)
+      window.removeEventListener('resize', on)
+    }
+  }, [])
 }
 
-function CopyBox({ text }) {
+function useSmoothScroll() {
+  useEffect(() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const lenis = new Lenis({ autoRaf: true, anchors: true, lerp: 0.07, wheelMultiplier: 0.9 })
+    return () => lenis.destroy()
+  }, [])
+}
+
+function Install() {
   const [done, setDone] = useState(false)
   const copy = () => {
-    navigator.clipboard?.writeText(text)
+    navigator.clipboard?.writeText(INSTALL.join('\n'))
     setDone(true)
     setTimeout(() => setDone(false), 1400)
   }
   return (
-    <div className="install">
-      <code>{text}</code>
-      <button onClick={copy}>{done ? 'copied' : 'copy'}</button>
+    <div className="term">
+      <div className="bar">
+        <b /><b /><b />
+        <button className="copy" onClick={copy}>{done ? 'copied' : 'copy'}</button>
+      </div>
+      <pre>{INSTALL.map((l) => <div key={l}><span className="g">$</span> {l}</div>)}</pre>
     </div>
   )
 }
 
 export default function App() {
+  useSmoothScroll()
+  useHeroFade()
   useReveal()
   const active = useActive()
   return (
@@ -63,76 +121,52 @@ export default function App() {
       <Scene />
       <nav className="top">
         <a className="brand" href="#top"><i />falsify</a>
-        <a className="gh" href={REPO} target="_blank" rel="noreferrer">GitHub ↗</a>
+        <div className="links">
+          <a href="#setup">Setup</a>
+          <a className="gh" href={REPO} target="_blank" rel="noreferrer">GitHub ↗</a>
+        </div>
       </nav>
       <div className="rail">
         {IDS.map((id, i) => <a key={id} href={`#${id}`} className={i === active ? 'on' : ''} aria-label={id} />)}
       </div>
 
-      <section id="top">
-        <div className="panel">
-          <span className="eyebrow"><span className="pulse" />Open source · Rust CLI · Bybit data</span>
-          <h1>Test a trading idea<br /><span className="hl">before it costs you money.</span></h1>
-          <p className="lead"><strong>falsify backtests the way a skeptical quant would.</strong> Fees included, no peeking at the future, and a final exam your idea can only take once. It also forecasts mark price and gas for market makers.</p>
-          <div className="btns">
-            <a className="btn p" href="#start">Install in 1 minute</a>
-            <a className="btn g" href={REPO} target="_blank" rel="noreferrer">View the code ↗</a>
+      <main>
+        <section id="top" className="hero">
+          <div className="strip">
+            <h1>Test a trading idea <span className="hl">before it costs you money.</span></h1>
+            <a className="cue" href="#backtest">Scroll<span>↓</span></a>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section id="test">
-        <div className="panel right wide">
-          <p className="tag">01 <span>/ 03</span> &nbsp;Honest backtests</p>
-          <h2>It tells you the return,<br /><span className="hl">then why not to believe it.</span></h2>
-          <p className="lead"><strong>Fees and slippage on every trade. The newest 20% of data stays sealed</strong> until you open it once. Every variation you try is counted against you.</p>
-          <Term>{`$ falsify backtest sma_cross BTCUSDT --years 2
+        {STEPS.map((s) => (
+          <section key={s.id} id={s.id} className="step">
+            <div className="card">
+              <p className="tag">{s.tag}</p>
+              <h2>{s.title}</h2>
+              <p className="lead">{s.text}</p>
+            </div>
+          </section>
+        ))}
 
-  return          `}<span className="r">-48.8%</span>{`   buy & hold `}<span className="r">-34.9%</span>{`
-  deflated sharpe `}<span className="r">0.17</span>{`    `}<span className="d">(below 0.95: probably luck)</span>{`
-
-  `}<span className="y">!</span>{` too few trades to trust this result
-  `}<span className="y">!</span>{` holdout sealed: run `}<span className="g">--final</span>{` once, not twice
-
-(ᵔᴥᵔ) I tried to break it. It broke itself first.`}</Term>
-          <p className="without"><b>Without it</b>Most backtests are flattered by free trading and by trying 50 settings and showing the best one.</p>
-        </div>
-      </section>
-
-      <section id="predict">
-        <div className="panel wide">
-          <p className="tag">02 <span>/ 03</span> &nbsp;For market makers and brokers</p>
-          <h2>Mark price and gas,<br /><span className="hl">with the proof next to them.</span></h2>
-          <p className="lead"><strong>Forecasts in basis points, checked against "nothing changes" on past data.</strong> If a model does not beat that baseline, the tool says so.</p>
-          <Term>{`$ falsify predict gas --horizon 5
-
-  base fee now   0.1 gwei   rising
-  in 5 blocks    p50 0.1   p90 0.1   p99 0.2 gwei
-  walk-forward   p50 error `}<span className="g">5.7%</span>{` vs naive 6.6%
-
-  `}<span className="g">ok</span>{`  beats 'gas stays the same'
-  `}<span className="g">ok</span>{`  p90 band is honest
-  next block 0.132 gwei `}<span className="d">(exact)</span></Term>
-          <p className="without"><b>Be honest</b>From 1-minute candles, mark price beats "stays put" only about one minute out. Tick data is next.</p>
-        </div>
-      </section>
-
-      <section id="start">
-        <div className="panel right wide">
-          <p className="tag">03 <span>/ 03</span> &nbsp;Start</p>
-          <h2>Talk your idea through.<br /><span className="hl">Then break it.</span></h2>
-          <div className="who">
-            <div><h3>Quants</h3><p>Describe an idea in your own language. An AI quant critiques it, then writes the strategy file.</p></div>
-            <div><h3>Market makers and brokers</h3><p>Forecast mark price and gas cost to size spreads and hedges. Add your own model in one file.</p></div>
-            <div><h3>Everyone</h3><p>Runs on Linux, macOS and Windows. Data is cached, so nothing downloads twice.</p></div>
+        <section id="about" className="step">
+          <div className="card">
+            <p className="tag">falsify</p>
+            <h2>Built to break your idea before the market does.</h2>
+            <p className="lead">For quants testing strategies and market makers sizing spreads. Runs on Linux, macOS and Windows.</p>
           </div>
-          <CopyBox text={CLONE} />
-          <div className="btns"><a className="btn p" href={`${REPO}#setup`} target="_blank" rel="noreferrer">Setup for your OS ↗</a></div>
-        </div>
-      </section>
+        </section>
+
+        <section id="setup" className="step">
+          <div className="card wide">
+            <h2>Install</h2>
+            <Install />
+            <p className="note">Needs <a href="https://rustup.rs" target="_blank" rel="noreferrer">Rust</a> and Git. AI keys and more in the <a href={`${REPO}#setup`} target="_blank" rel="noreferrer">README ↗</a></p>
+          </div>
+        </section>
+      </main>
 
       <footer>
-        <span>falsify · open source. Not financial advice.</span>
+        <span>falsify is open source. Not financial advice.</span>
         <a href={REPO} target="_blank" rel="noreferrer">github.com/YASH-YADAV-dynamo/falsify</a>
       </footer>
     </>
